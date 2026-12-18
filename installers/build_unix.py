@@ -123,6 +123,30 @@ def sign_mac_app(app):
     run("codesign", "--verify", "--deep", "--verbose=2", app)
 
 
+def create_dmg(source, output):
+    # A busy macOS runner may leave an incomplete image. Each attempt gets
+    # its own path so only a successfully verified image can be published.
+    delays = (2, 4, 8, 16)
+    for attempt in range(len(delays) + 1):
+        candidate = output.with_name(f"attempt-{attempt + 1}.dmg")
+        result = subprocess.run(
+            ["hdiutil", "create", "-volname", "GitGetIt", "-srcfolder", source,
+             "-format", "UDZO", candidate],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        )
+        print(result.stdout, end="", flush=True)
+        if result.returncode == 0:
+            run("hdiutil", "verify", candidate)
+            candidate.replace(output)
+            return
+        if "resource busy" not in result.stdout.lower() or attempt == len(delays):
+            result.check_returncode()
+        delay = delays[attempt]
+        print(f"Disk image resource busy. Retrying in {delay}s "
+              f"(attempt {attempt + 2} of {len(delays) + 1}).", flush=True)
+        time.sleep(delay)
+
+
 def mac_installer(app, version, output):
     info = app / "Contents/Info.plist"
     meta = plistlib.loads(info.read_bytes())
@@ -132,9 +156,7 @@ def mac_installer(app, version, output):
     info.write_bytes(plistlib.dumps(meta))
     sign_mac_app(app)
     (app.parent / "Applications").symlink_to("/Applications")
-    run("hdiutil", "create", "-volname", "GitGetIt", "-srcfolder", app.parent,
-        "-format", "UDZO", output)
-    run("hdiutil", "verify", output)
+    create_dmg(app.parent, output)
 
 
 def main():

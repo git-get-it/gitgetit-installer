@@ -39,6 +39,48 @@ class StandaloneTests(unittest.TestCase):
         expected.append(call("codesign", "--verify", "--deep", "--verbose=2", app))
         self.assertEqual(run.call_args_list, expected)
 
+    def test_mac_busy_then_success(self):
+        output = self.folder / "GitGetIt-macos-arm64.dmg"
+        source = self.folder / "image"
+        attempts = []
+
+        def create(args, **kwargs):
+            candidate = args[-1]
+            self.assertFalse(candidate.exists())
+            attempts.append(candidate)
+            if len(attempts) == 1:
+                candidate.write_bytes(b"partial")
+                return subprocess.CompletedProcess(args, 1, "hdiutil: create failed - Resource busy\n")
+            candidate.write_bytes(b"complete")
+            return subprocess.CompletedProcess(args, 0, "created\n")
+
+        with patch.object(subprocess, "run", create), patch.object(build, "run") as verify, \
+                patch.object(build.time, "sleep") as sleep:
+            build.create_dmg(source, output)
+        sleep.assert_called_once_with(2)
+        verify.assert_called_once_with("hdiutil", "verify", attempts[1])
+        self.assertEqual(output.read_bytes(), b"complete")
+
+    def test_mac_create_failure_limits(self):
+        for reason, count in [("Resource busy", 5), ("Permission denied", 1)]:
+            with self.subTest(reason=reason), patch.object(build.time, "sleep") as sleep, \
+                    patch.object(subprocess, "run") as create:
+                create.return_value = subprocess.CompletedProcess(["hdiutil"], 1, reason)
+                with self.assertRaises(subprocess.CalledProcessError):
+                    build.create_dmg(self.folder / "image", self.folder / "output.dmg")
+                self.assertEqual(create.call_count, count)
+                self.assertEqual(sleep.call_count, count - 1)
+
+    def test_mac_rejects_unverified_image(self):
+        output = self.folder / "output.dmg"
+        with patch.object(subprocess, "run") as create, patch.object(build, "run") as verify:
+            create.return_value = subprocess.CompletedProcess(["hdiutil"], 0, "created")
+            verify.side_effect = subprocess.CalledProcessError(1, ["hdiutil", "verify"])
+            with self.assertRaises(subprocess.CalledProcessError):
+                build.create_dmg(self.folder / "image", output)
+        self.assertFalse(output.exists())
+        create.assert_called_once()
+
     def test_linux_checksum_and_corruption(self):
         shell = shutil.which("sh") or r"C:\Program Files\Git\bin\bash.exe"
         app = self.folder / "app"
