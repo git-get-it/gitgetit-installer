@@ -106,6 +106,23 @@ def linux_installer(app, output):
     output.chmod(0o755)
 
 
+def sign_mac_app(app):
+    # Electron's prebuilt frameworks can have incomplete resource signatures.
+    # Seal nested bundles before their parents, leaving valid signatures intact.
+    frameworks = app / "Contents/Frameworks"
+    bundles = [path for path in frameworks.rglob("*")
+               if path.suffix in {".framework", ".app", ".xpc", ".appex"}
+               and not path.is_symlink() and path.is_dir()]
+    for bundle in sorted(bundles, key=lambda path: (-len(path.parts), str(path))):
+        check = subprocess.run(["codesign", "--verify", bundle], capture_output=True, text=True)
+        if check.returncode:
+            print(f"Re-signing {bundle.relative_to(app)}: {check.stderr.strip()}", flush=True)
+            run("codesign", "--force", "--sign", "-", bundle)
+            run("codesign", "--verify", "--verbose=2", bundle)
+    run("codesign", "--force", "--sign", "-", app)
+    run("codesign", "--verify", "--deep", "--verbose=2", app)
+
+
 def mac_installer(app, version, output):
     info = app / "Contents/Info.plist"
     meta = plistlib.loads(info.read_bytes())
@@ -113,8 +130,7 @@ def mac_installer(app, version, output):
                 CFBundleIdentifier="app.gitgetit.desktop", CFBundleShortVersionString=version,
                 CFBundleVersion=version)
     info.write_bytes(plistlib.dumps(meta))
-    run("codesign", "--force", "--sign", "-", app)
-    run("codesign", "--verify", "--deep", app)
+    sign_mac_app(app)
     (app.parent / "Applications").symlink_to("/Applications")
     run("hdiutil", "create", "-volname", "GitGetIt", "-srcfolder", app.parent,
         "-format", "UDZO", output)

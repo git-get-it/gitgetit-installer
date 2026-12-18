@@ -5,7 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import build_unix as build
 
@@ -15,6 +15,29 @@ class StandaloneTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory(prefix="offline installer ")
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
+
+    def test_mac_signs_invalid_bundles_inside_out(self):
+        app = self.folder / "GitGetIt.app"
+        frameworks = app / "Contents/Frameworks"
+        outer = frameworks / "Electron Framework.framework"
+        helper = outer / "Versions/A/Helpers/Helper.app"
+        reactive = frameworks / "ReactiveObjC.framework"
+        valid = frameworks / "Signed.app"
+        for bundle in (helper, reactive, valid):
+            bundle.mkdir(parents=True)
+
+        def verify(args, **kwargs):
+            return subprocess.CompletedProcess(args, int(args[-1] != valid), stderr="missing resources")
+
+        with patch.object(build, "run") as run, patch.object(subprocess, "run", verify):
+            build.sign_mac_app(app)
+        expected = []
+        for bundle in (helper, outer, reactive):
+            expected.append(call("codesign", "--force", "--sign", "-", bundle))
+            expected.append(call("codesign", "--verify", "--verbose=2", bundle))
+        expected.append(call("codesign", "--force", "--sign", "-", app))
+        expected.append(call("codesign", "--verify", "--deep", "--verbose=2", app))
+        self.assertEqual(run.call_args_list, expected)
 
     def test_linux_checksum_and_corruption(self):
         shell = shutil.which("sh") or r"C:\Program Files\Git\bin\bash.exe"
