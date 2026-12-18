@@ -1,0 +1,90 @@
+name: Standalone Linux and macOS installers
+on:
+  workflow_dispatch:
+    inputs:
+      client_id:
+        description: Public GitHub App client ID for Device Flow
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            file: GitGetIt-linux-x64.sh
+          - os: macos-15
+            file: GitGetIt-macos-arm64.dmg
+          - os: macos-15-intel
+            file: GitGetIt-macos-x64.dmg
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - name: Check out packaging
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check out frontend
+        uses: actions/checkout@v4
+        with:
+          repository: git-get-it/gitgetit-frontend
+          ref: main
+          path: frontend
+          token: ${{ secrets.SOURCE_REPOS_TOKEN || github.token }}
+          persist-credentials: false
+      - name: Check out backend
+        uses: actions/checkout@v4
+        with:
+          repository: git-get-it/gitgetit-backend
+          ref: main
+          path: backend
+          token: ${{ secrets.SOURCE_REPOS_TOKEN || github.token }}
+          persist-credentials: false
+      - name: Check desktop entry points
+        run: |
+          test -f backend/desktop.py
+          test -f backend/desktop_key.py
+          if ! grep -q 'gitgetit-worker' frontend/electron/main.cjs; then
+            echo "::error::Push the Electron launcher with bundled worker support to gitgetit-frontend/main before building."
+            exit 1
+          fi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build renderer and fetch native Electron
+        working-directory: frontend
+        run: |
+          npm ci
+          node node_modules/electron/install.js
+          npm run build
+      - name: Prepare build environment
+        run: |
+          python -m pip install -r packaging/requirements-linux.txt 'pyinstaller>=6.12,<7'
+          python -c "import tkinter; print(tkinter.Tcl().eval('info patchlevel'))"
+      - name: Freeze runtime, test worker and create installer
+        env:
+          GITHUB_CLIENT_ID: ${{ inputs.client_id }}
+        run: python installers/build_unix.py
+      - name: Install and reinstall from the Linux archive
+        if: runner.os == 'Linux'
+        run: |
+          sh installers/GitGetIt-linux-x64.sh
+          sh installers/GitGetIt-linux-x64.sh
+          test -x "$HOME/.local/bin/gitgetit"
+          test -f "$HOME/.local/share/applications/gitgetit.desktop"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.file }}
+          path: |
+            installers/${{ matrix.file }}
+            installers/${{ matrix.file }}.sha256
+          if-no-files-found: error
+          compression-level: 0
