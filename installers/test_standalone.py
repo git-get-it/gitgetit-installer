@@ -39,6 +39,33 @@ class StandaloneTests(unittest.TestCase):
         expected.append(call("codesign", "--verify", "--deep", "--verbose=2", app))
         self.assertEqual(run.call_args_list, expected)
 
+    def test_mac_unsigned_intel_helpers_before_framework(self):
+        app = self.folder / "GitGetIt.app"
+        framework = app / "Contents/Frameworks/Electron Framework.framework"
+        version = framework / "Versions/A"
+        shim = version / "Helpers/app_shim_loader"
+        crashpad = version / "Helpers/chrome_crashpad_handler"
+        library = version / "Libraries/libEGL.dylib"
+        valid = version / "Libraries/libffmpeg.dylib"
+        for path in (shim, crashpad, library, valid, version / "Helpers/README"):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+
+        def kind(args, **kwargs):
+            return "ASCII text" if args[-1].name == "README" else "Mach-O 64-bit x86_64"
+
+        def verify(args, **kwargs):
+            return subprocess.CompletedProcess(args, int(args[-1] != valid), stderr="unsigned")
+
+        with patch.object(subprocess, "check_output", kind), patch.object(subprocess, "run", verify), \
+                patch.object(build, "run") as run:
+            build.sign_mac_app(app)
+        signed = [c.args[-1] for c in run.call_args_list if "--sign" in c.args]
+        self.assertEqual(signed, [shim, crashpad, library, framework, app])
+        for target in (shim, crashpad, library):
+            run.assert_any_call("codesign", "--verify", "--verbose=2", target)
+        run.assert_called_with("codesign", "--verify", "--deep", "--verbose=2", app)
+
     def test_mac_busy_then_success(self):
         output = self.folder / "GitGetIt-macos-arm64.dmg"
         source = self.folder / "image"

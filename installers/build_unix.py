@@ -106,19 +106,32 @@ def linux_installer(app, output):
     output.chmod(0o755)
 
 
+def mac_signing_targets(frameworks):
+    # Intel Electron can ship unsigned tools with no filename extension.
+    # Bundle executables are signed with their enclosing app or framework.
+    for path in frameworks.rglob("*"):
+        if path.is_symlink():
+            continue
+        if path.is_dir():
+            if path.suffix in {".framework", ".app", ".xpc", ".appex"}:
+                yield path
+        elif path.is_file() and (path.parent.name == "Helpers" or
+                                 path.suffix in {".dylib", ".so", ".node"}):
+            kind = subprocess.check_output(["/usr/bin/file", "-b", path], text=True)
+            if "Mach-O" in kind:
+                yield path
+
+
 def sign_mac_app(app):
-    # Electron's prebuilt frameworks can have incomplete resource signatures.
-    # Seal nested bundles before their parents, leaving valid signatures intact.
+    # Sign loose binaries before their enclosing bundles and the outer app.
     frameworks = app / "Contents/Frameworks"
-    bundles = [path for path in frameworks.rglob("*")
-               if path.suffix in {".framework", ".app", ".xpc", ".appex"}
-               and not path.is_symlink() and path.is_dir()]
-    for bundle in sorted(bundles, key=lambda path: (-len(path.parts), str(path))):
-        check = subprocess.run(["codesign", "--verify", bundle], capture_output=True, text=True)
+    targets = sorted(mac_signing_targets(frameworks), key=lambda path: (-len(path.parts), str(path)))
+    for target in targets:
+        check = subprocess.run(["codesign", "--verify", target], capture_output=True, text=True)
         if check.returncode:
-            print(f"Re-signing {bundle.relative_to(app)}: {check.stderr.strip()}", flush=True)
-            run("codesign", "--force", "--sign", "-", bundle)
-            run("codesign", "--verify", "--verbose=2", bundle)
+            print(f"Signing {target.relative_to(app)}: {check.stderr.strip()}", flush=True)
+            run("codesign", "--force", "--sign", "-", target)
+            run("codesign", "--verify", "--verbose=2", target)
     run("codesign", "--force", "--sign", "-", app)
     run("codesign", "--verify", "--deep", "--verbose=2", app)
 
