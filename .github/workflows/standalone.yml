@@ -73,13 +73,34 @@ jobs:
         env:
           GITHUB_CLIENT_ID: ${{ inputs.client_id }}
         run: python installers/build_unix.py
-      - name: Install and reinstall from the Linux archive
+      - name: Test Linux install, upgrade and both uninstall commands
         if: runner.os == 'Linux'
         run: |
-          sh installers/GitGetIt-linux-x64.sh
-          sh installers/GitGetIt-linux-x64.sh
-          test -x "$HOME/.local/bin/gitgetit"
-          test -f "$HOME/.local/share/applications/gitgetit.desktop"
+          export XDG_DATA_HOME="$(mktemp -d)/GitGetIt test"
+          setup=installers/GitGetIt-linux-x64.sh
+          launcher="$HOME/.local/bin/gitgetit"
+          target="$XDG_DATA_HOME/opt/gitgetit"
+          entry="$XDG_DATA_HOME/applications/gitgetit.desktop"
+          sh "$setup"
+          sh "$setup"
+          test -x "$launcher"
+          test -f "$entry"
+          mkdir -p "$XDG_DATA_HOME/IssueAutoTriage"
+          cache="$XDG_DATA_HOME/IssueAutoTriage/cache.sqlite3"
+          touch "$cache"
+          printf 'n\n' | "$launcher" --uninstall
+          test -x "$launcher"
+          printf 'y\n' | "$launcher" --uninstall
+          test ! -e "$target"
+          test ! -L "$launcher"
+          test ! -e "$entry"
+          test -f "$cache"
+          sh "$setup"
+          printf 'y\n' | sh "$setup" --uninstall
+          test ! -e "$target"
+          test ! -L "$launcher"
+          test ! -e "$entry"
+          test -f "$cache"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.file }}

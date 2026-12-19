@@ -123,6 +123,42 @@ class StandaloneTests(unittest.TestCase):
         self.assertNotEqual(bad.returncode, 0)
         self.assertIn(b"checksum mismatch", bad.stderr)
 
+    def test_linux_uninstall_guards_and_cache(self):
+        shell = shutil.which("sh") or r"C:\Program Files\Git\bin\bash.exe"
+        base = self.folder / "test data"
+        target = base / "opt/gitgetit"
+        worker = target / "resources/backend/gitgetit-worker"
+        worker.parent.mkdir(parents=True)
+        worker.touch()
+        (target / "gitgetit").touch()
+        cache = base / "IssueAutoTriage/cache.sqlite3"
+        cache.parent.mkdir()
+        cache.touch()
+        entry = base / "applications/gitgetit.desktop"
+        entry.parent.mkdir()
+        entry.write_text("custom shortcut")
+        build.linux_installer(target, self.folder / "setup.sh")
+
+        def remove(answer):
+            return subprocess.run(
+                [shell, "-c", 'export XDG_DATA_HOME="$PWD/test data"\nexec sh setup.sh --uninstall'],
+                cwd=self.folder, input=answer.encode(), capture_output=True)
+
+        denied = remove("y\n")
+        self.assertNotEqual(denied.returncode, 0)
+        self.assertIn(b"unrecognized directory", denied.stderr)
+        self.assertTrue(worker.exists())
+        (target / ".gitgetit-install").touch()
+        cancelled = remove("\n")
+        self.assertIn(b"Cancelled", cancelled.stdout)
+        self.assertTrue(worker.exists())
+        result = remove("y\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(target.exists(), result.stdout)
+        self.assertTrue(cache.is_file())
+        self.assertEqual(entry.read_text(), "custom shortcut")
+        self.assertIn(b"not installed", remove("y\n").stdout)
+
     def test_worker_from_source(self):
         resources = self.folder / "resources"
         resources.mkdir()

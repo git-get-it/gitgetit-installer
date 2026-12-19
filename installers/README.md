@@ -1,7 +1,8 @@
 # GitGetIt installers
 
 For published builds, open [GitGetIt Releases](https://github.com/git-get-it/gitgetit-installer/releases)
-and expand **Assets** to find the installer for your system and its checksum.
+and expand **Assets** to find the installer for your system. GitHub displays
+a SHA-256 digest for each uploaded asset.
 
 This directory contains the build scripts. Each successful local build writes
 an installer and a matching SHA-256 file here. Git excludes those generated
@@ -34,6 +35,19 @@ Open GitGetIt in the applications menu or run `~/.local/bin/gitgetit`.
 The app lives in `$XDG_DATA_HOME/opt/gitgetit`, which defaults to
 `~/.local/share/opt/gitgetit`. Its menu entry is in
 `$XDG_DATA_HOME/applications/gitgetit.desktop`.
+
+### Uninstall on Linux
+
+Quit GitGetIt, then run `gitgetit --uninstall` (or
+`~/.local/bin/gitgetit --uninstall` if that directory is outside your PATH).
+You can also run `sh GitGetIt-linux-x64.sh --uninstall` with the new installer
+to remove an earlier standalone installation. Use the same desktop account
+and data directory you used for installation. Do not use sudo.
+
+Check the displayed path and type `y` to remove the app directory, launcher,
+and original desktop entry. Press Enter to cancel. The issue cache, preferences
+and keyring entries stay on the device. Log out before quitting if you want
+to clear your GitHub session.
 
 ## macOS on Apple silicon and Intel
 

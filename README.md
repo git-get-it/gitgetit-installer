@@ -32,7 +32,9 @@ The root [`.gitignore`](.gitignore) excludes both checkouts, local credentials,
 dependencies, and generated artifacts. Use `git -C frontend status` and
 `git -C backend status` to check each source repository separately.
 Keep `.github/`, `installers/`, `packaging/`, `.gitignore`, and `README.md` in
-this repository. Distribute built installers and checksums as release assets.
+this repository. Upload the installers to GitHub Releases and compare each
+asset’s SHA-256 digest with the matching build checksum before publishing.
+Uploading separate `.sha256` files is optional.
 
 ## Build and release
 
